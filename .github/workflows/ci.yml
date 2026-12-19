@@ -125,6 +125,15 @@ jobs:
         cargo check --locked --all-targets --features openvino
         cargo check --locked --all-targets --features cuda,openvino
 
+  build-test-cuda-docker:
+    name: build-test-cuda-docker
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    - name: Build CUDA Docker image
+      run: docker build -f Dockerfile.cuda -t blue-onyx-cuda:ci .
+
   clippy:
     runs-on: ubuntu-latest
     steps:

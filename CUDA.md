@@ -11,11 +11,10 @@ Requirements:
 - Linux x86_64 with a supported NVIDIA GPU and driver
 - Docker Engine with the NVIDIA Container Toolkit configured
 
-The supplied CUDA 12.8/cuDNN 9.8 image requires an NVIDIA R570-series driver
-or newer. Its release build includes compute capabilities 5.2, 6.0, 6.1, 7.0,
-7.2, 7.5, 8.0, 8.6, 8.7, 8.9, 9.0, 10.0, 10.1, and 12.0, covering discrete
-Maxwell through Blackwell GPUs. The published image targets x86_64; Jetson
-devices require a separate aarch64/JetPack build.
+The supplied CUDA 12.8/cuDNN 9 image requires an NVIDIA R570-series driver
+or newer and packages Microsoft's official prebuilt ONNX Runtime 1.32.0 CUDA 12
+libraries for Linux x86_64. For older/custom GPU architectures or aarch64/Jetson
+devices, use a native source build (see below).
 
 Verify the container runtime first:
 
@@ -51,12 +50,10 @@ ONNX Runtime provider library cannot be loaded, detector initialization fails
 with the provider error instead of reporting GPU inference while silently using
 the CPU.
 
-The default image builds ONNX Runtime 1.32 with CUDA 12.8 and cuDNN 9. Override
-`CUDA_VERSION`, `ONNXRUNTIME_VERSION`, or `CUDA_ARCHITECTURES` with Docker build
-arguments when a different supported combination is required.
-Custom architecture lists must contain at least one architecture at or above
-7.5 because ONNX Runtime builds its CUDA LLM support as a separate object
-library with that minimum target.
+The default image packages ONNX Runtime 1.32.0 (`gpu_cuda12`) with CUDA 12.8 and
+cuDNN 9. Override `CUDA_VERSION`, `ONNXRUNTIME_VERSION`, or
+`ONNXRUNTIME_CUDA_FLAVOR` (for example `gpu_cuda13` with a CUDA 13 runtime image)
+with Docker build arguments when a different supported combination is required.
 
 ## Native build
 
