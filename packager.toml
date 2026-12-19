@@ -1,5 +1,5 @@
 name = "blue-onyx"
-version = "0.8.0"
+version = "0.9.0"
 product-name = "Blue Onyx"
 identifier = "com.blue-onyx.app"
 description = "Blue Onyx object detection service and utilities"

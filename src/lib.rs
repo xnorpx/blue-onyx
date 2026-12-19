@@ -1,6 +1,7 @@
 use clap::ValueEnum;
 use cli::Cli;
 use detector::OnnxConfig;
+use ort::environment::Environment;
 use serde::Deserialize;
 use server::run_server;
 use startup_coordinator::spawn_detector_initialization;
@@ -30,8 +31,21 @@ struct CocoClasses {
 /// Type alias for the service result containing restart flag and optional worker thread handle
 pub type ServiceResult = anyhow::Result<(bool, Option<std::thread::JoinHandle<()>>)>;
 
+/// Initializes the process-wide ONNX Runtime [`Environment`].
+///
+/// Must be called once per process and kept alive across server restarts, then
+/// dropped cleanly before process exit.
+pub fn init_ort_environment() -> anyhow::Result<Environment> {
+    ort::init()
+        .with_name("blue-onyx")
+        .with_telemetry(false)
+        .build()
+        .map_err(Into::into)
+}
+
 pub fn blue_onyx_service(
     args: Cli,
+    ort_env: Environment,
 ) -> anyhow::Result<(
     impl Future<Output = ServiceResult>,
     CancellationToken,
@@ -62,7 +76,7 @@ pub fn blue_onyx_service(
 
     // Start the detector initialization in the background
     let detector_init_receiver =
-        spawn_detector_initialization(detector_config, args.worker_queue_size); // Create placeholder metrics (will be updated when detector is ready)
+        spawn_detector_initialization(detector_config, args.worker_queue_size, ort_env); // Create placeholder metrics (will be updated when detector is ready)
     let metrics =
         server::Metrics::new("Initializing...".to_string(), "Initializing...".to_string());
 

@@ -39,11 +39,15 @@ jobs:
       - name: Show the version
         run: |
           echo "version is: $VERSION"
-      - name: Check that tag version and Cargo.toml version are the same
+      - name: Check that tag version matches Cargo.toml and packager.toml
         shell: bash
         run: |
-          if ! grep -q "version = \"$VERSION\"" Cargo.toml; then
+          if ! grep -q "^version = \"$VERSION\"" Cargo.toml; then
             echo "version does not match Cargo.toml" >&2
+            exit 1
+          fi
+          if ! grep -q "^version = \"$VERSION\"" packager.toml; then
+            echo "version does not match packager.toml" >&2
             exit 1
           fi
       - name: Create GitHub release
@@ -71,11 +75,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload ${{ env.VERSION }} version.json
-      - name: Upload install_latest_blue_onyx.ps1
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload ${{ env.VERSION }} install_latest_blue_onyx.ps1
     outputs:
       version: ${{ env.VERSION }}
 
@@ -114,8 +113,10 @@ jobs:
       uses: actions/setup-python@v5
       with:
         python-version: '3.12'
+    - name: Upgrade pip tooling
+      run: python -m pip install --upgrade pip setuptools wheel
     - name: Install dependencies
-      run: python -m pip install flatbuffers numpy mypy pytest setuptools wheel onnx protobuf sympy psutil onnxscript
+      run: python -m pip install --upgrade flatbuffers numpy mypy pytest setuptools wheel onnx protobuf sympy psutil onnxscript
 
     - name: Build release
       env:

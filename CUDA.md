@@ -26,8 +26,8 @@ docker run --rm --gpus all nvidia/cuda:12.8.1-base-ubuntu24.04 nvidia-smi
 Build and run Blue Onyx:
 
 ```bash
-docker build -f Dockerfile.cuda -t blue-onyx-cuda:0.8.0 .
-docker run --rm --gpus all -p 32168:32168 blue-onyx-cuda:0.8.0
+docker build -f Dockerfile.cuda -t blue-onyx-cuda:0.9.0 .
+docker run --rm --gpus all -p 32168:32168 blue-onyx-cuda:0.9.0
 ```
 
 Published releases are tagged as
@@ -51,7 +51,7 @@ ONNX Runtime provider library cannot be loaded, detector initialization fails
 with the provider error instead of reporting GPU inference while silently using
 the CPU.
 
-The default image builds ONNX Runtime 1.29 with CUDA 12.8 and cuDNN 9. Override
+The default image builds ONNX Runtime 1.32 with CUDA 12.8 and cuDNN 9. Override
 `CUDA_VERSION`, `ONNXRUNTIME_VERSION`, or `CUDA_ARCHITECTURES` with Docker build
 arguments when a different supported combination is required.
 Custom architecture lists must contain at least one architecture at or above
@@ -60,13 +60,13 @@ library with that minimum target.
 
 ## Native build
 
-Install a CUDA toolkit and cuDNN version supported by ONNX Runtime 1.29, then
+Install a CUDA toolkit and cuDNN version supported by ONNX Runtime 1.32, then
 set their roots if they are not in the default locations:
 
 ```bash
 export CUDA_HOME=/usr/local/cuda
 export CUDNN_HOME=/usr
-# Include at least one architecture >= 75. ONNX Runtime 1.29 links its
+# Include at least one architecture >= 75. ONNX Runtime 1.32 links its
 # CUDA LLM support only when such an architecture is present.
 export BLUE_ONYX_CUDA_ARCHITECTURES="61;75"
 cargo build --release --features cuda

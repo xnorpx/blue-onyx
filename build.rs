@@ -8,8 +8,8 @@ use std::{
 use zip::ZipArchive;
 
 const ONNX_SOURCE: (&str, &str) = (
-    "onnxruntime-1.29.0",
-    "https://github.com/microsoft/onnxruntime/archive/refs/tags/v1.29.0.zip",
+    "onnxruntime-1.32.0",
+    "https://github.com/microsoft/onnxruntime/archive/refs/tags/v1.32.0.zip",
 );
 
 const DIRECTML_SOURCE: (&str, &str) = (
@@ -43,7 +43,10 @@ fn main() {
         build_error!("OUT_DIR environment variable is not set");
         return;
     };
-    if out_dir.contains("..") {
+    if Path::new(&out_dir)
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
         build_error!("OUT_DIR contains a parent-directory reference");
         return;
     }
@@ -477,7 +480,7 @@ fn build_onnx(out_dir: &Path) {
         feature = "openvino",
         not(feature = "cuda")
     )) {
-        patch_openvino_1_29_headers(&onnx_dir);
+        patch_openvino_headers(&onnx_dir);
     }
 
     let mut cmake_extra_defines = vec![
@@ -499,7 +502,7 @@ fn build_onnx(out_dir: &Path) {
         "--enable_lto".to_string(),
     ];
 
-    // ONNX Runtime 1.29's CUDA LLM attention sources use definitions from
+    // ONNX Runtime 1.32's CUDA LLM attention sources use definitions from
     // contrib ops even in an inference-only build.
     if !cfg!(all(target_os = "linux", feature = "cuda")) {
         build_commands.push("--disable_contrib_ops".to_string());
@@ -559,8 +562,8 @@ fn build_onnx(out_dir: &Path) {
     }
 }
 
-fn patch_openvino_1_29_headers(onnx_dir: &Path) {
-    // ONNX Runtime 1.29's OpenVINO provider omits two required standard-library
+fn patch_openvino_headers(onnx_dir: &Path) {
+    // ONNX Runtime 1.32's OpenVINO provider omits two required standard-library
     // headers. Keep this source-build path aligned with the compatibility patch
     // in Dockerfile.openvino.
     for (relative_path, header) in [

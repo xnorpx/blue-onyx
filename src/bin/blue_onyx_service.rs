@@ -36,7 +36,8 @@ fn main() {
 #[cfg(windows)]
 mod blue_onyx_service {
     use blue_onyx::{
-        ServiceResult, blue_onyx_service, cli::Cli, init_service_logging, update_service_log_level,
+        ServiceResult, blue_onyx_service, cli::Cli, init_ort_environment, init_service_logging,
+        update_service_log_level,
     };
     use std::{ffi::OsString, future::Future, time::Duration};
     use tokio_util::sync::CancellationToken;
@@ -91,6 +92,14 @@ mod blue_onyx_service {
         // Print the initial configuration being used
         current_args.print_config();
 
+        let ort_env = match init_ort_environment() {
+            Ok(env) => env,
+            Err(err) => {
+                error!(?err, "Failed to initialize ONNX Runtime environment");
+                return;
+            }
+        };
+
         // Main service loop with restart support
         loop {
             // Reload configuration on each restart to pick up changes
@@ -113,7 +122,7 @@ mod blue_onyx_service {
                 info!("Using previous configuration (failed to reload config)");
             }
             let (blue_onyx_service, cancellation_token, restart_token) =
-                match blue_onyx_service(current_args.clone()) {
+                match blue_onyx_service(current_args.clone(), ort_env.clone()) {
                     Ok(v) => v,
                     Err(err) => {
                         error!(

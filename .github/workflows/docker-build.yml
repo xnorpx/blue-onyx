@@ -18,11 +18,23 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@6d653acede28d24f02e3cd41383119e8b1b35921 # master
         with:
           toolchain: stable
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python build dependencies
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install --upgrade flatbuffers numpy mypy pytest setuptools wheel onnx protobuf sympy psutil onnxscript
 
       - name: Build blue_onyx binaries
         run: |
@@ -33,14 +45,13 @@ jobs:
           mkdir docker-context
           cp ./target/release/blue_onyx docker-context/
           cp ./target/release/libonnxruntime.so docker-context/
-          cp -r /tmp/models docker-context/models
           cp ./Dockerfile docker-context/
 
       - name: Get blue_onyx version
         id: get_version
         run: |
-          VERSION=$(./target/release/blue_onyx --version | awk '{print $2}')
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          VERSION=$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@465a07811f14bebb1938fbed4728c6a1ff8901fc # v2.2.0
@@ -64,8 +75,15 @@ jobs:
     timeout-minutes: 360
 
     steps:
+      - name: Free disk space for CUDA build
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          df -h
+
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Get blue_onyx version
         run: |

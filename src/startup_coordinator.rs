@@ -3,6 +3,7 @@ use crate::{
     detector::ExecutionProvider, worker::DetectorWorker,
 };
 use crossbeam::channel::Sender;
+use ort::environment::Environment;
 use std::time::Instant;
 use tokio::sync::oneshot;
 use tracing::{error, info};
@@ -33,12 +34,13 @@ pub enum InitResult {
 pub fn spawn_detector_initialization(
     detector_config: DetectorConfig,
     worker_queue_size: Option<usize>,
+    ort_env: Environment,
 ) -> tokio::sync::oneshot::Receiver<InitResult> {
     let (init_sender, init_receiver) = tokio::sync::oneshot::channel();
 
     // Spawn background thread to initialize detector
     std::thread::spawn(move || {
-        startup_worker_thread(init_sender, detector_config, worker_queue_size);
+        startup_worker_thread(init_sender, detector_config, worker_queue_size, ort_env);
     });
 
     init_receiver
@@ -50,11 +52,12 @@ fn startup_worker_thread(
     init_sender: tokio::sync::oneshot::Sender<InitResult>,
     detector_config: DetectorConfig,
     worker_queue_size: Option<usize>,
+    ort_env: Environment,
 ) {
     info!("Startup worker thread: Beginning detector initialization...");
 
     // Initialize the detector worker in this background thread
-    let init_result = DetectorWorker::new(detector_config.clone(), worker_queue_size);
+    let init_result = DetectorWorker::new(detector_config.clone(), worker_queue_size, &ort_env);
 
     match init_result {
         Ok((sender, detector_worker)) => {

@@ -1,5 +1,5 @@
 ARG OPENVINO_VERSION=2026.2.1
-ARG ONNXRUNTIME_VERSION=1.29.0
+ARG ONNXRUNTIME_VERSION=1.32.0
 
 FROM openvino/ubuntu24_runtime:${OPENVINO_VERSION} AS onnxruntime
 
@@ -23,7 +23,7 @@ RUN curl -fsSL \
     rm /tmp/onnxruntime.zip
 
 WORKDIR /opt/onnxruntime
-# ORT 1.29's OpenVINO provider omits two required standard-library headers.
+# ORT 1.32's OpenVINO provider omits two required standard-library headers.
 RUN sed -i '1i#include <charconv>' \
         onnxruntime/core/providers/openvino/backend_manager.cc \
         onnxruntime/core/providers/openvino/exceptions.h && \

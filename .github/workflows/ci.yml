@@ -116,10 +116,14 @@ jobs:
         touch /tmp/blue-onyx-ort-stubs/libonnxruntime.so
         touch /tmp/blue-onyx-ort-stubs/libonnxruntime_providers_shared.so
         touch /tmp/blue-onyx-ort-stubs/libonnxruntime_providers_cuda.so
-    - name: Check CUDA feature
+        touch /tmp/blue-onyx-ort-stubs/libonnxruntime_providers_openvino.so
+    - name: Check CUDA and OpenVINO features
       env:
         BLUE_ONYX_ORT_LIB_DIR: /tmp/blue-onyx-ort-stubs
-      run: cargo check --locked --all-targets --features cuda
+      run: |
+        cargo check --locked --all-targets --features cuda
+        cargo check --locked --all-targets --features openvino
+        cargo check --locked --all-targets --features cuda,openvino
 
   clippy:
     runs-on: ubuntu-latest

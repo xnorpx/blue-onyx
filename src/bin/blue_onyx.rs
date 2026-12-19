@@ -1,5 +1,5 @@
 use blue_onyx::{
-    blue_onyx_service as create_blue_onyx_service, cli::Cli, init_logging,
+    blue_onyx_service as create_blue_onyx_service, cli::Cli, init_logging, init_ort_environment,
     system_info::system_info, update_log_level,
 };
 use tracing::{error, info, warn};
@@ -28,9 +28,11 @@ fn main() -> anyhow::Result<()> {
         ctrl_c_shutdown.cancel();
     });
 
+    let ort_env = init_ort_environment()?;
+
     loop {
         let (blue_onyx_service_future, cancellation_token, restart_token) =
-            create_blue_onyx_service(current_args.clone())?;
+            create_blue_onyx_service(current_args.clone(), ort_env.clone())?;
 
         let should_restart = rt.block_on(async {
             // Wait for either the service to complete, restart to be requested, or global shutdown
