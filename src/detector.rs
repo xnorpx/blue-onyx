@@ -21,6 +21,7 @@ use ort::ep::OpenVINO;
 #[cfg(target_os = "macos")]
 use ort::ep::{CoreML, coreml::ModelFormat};
 use ort::{
+    environment::Environment,
     inputs,
     session::{Session, SessionInputs, SessionOutputs},
     value::Value,
@@ -580,9 +581,9 @@ pub struct DetectorConfig {
 }
 
 impl Detector {
-    pub fn new(detector_config: DetectorConfig) -> anyhow::Result<Self> {
+    pub fn new(detector_config: DetectorConfig, ort_env: &Environment) -> anyhow::Result<Self> {
         let (device_type, model_name, session, endpoint_provider, model_yaml_path, (width, height)) =
-            initialize_onnx(&detector_config.object_detection_onnx_config)?; // Prioritize the YAML file that comes with the model over the configured one
+            initialize_onnx(&detector_config.object_detection_onnx_config, ort_env)?; // Prioritize the YAML file that comes with the model over the configured one
         let yaml_path_to_use = model_yaml_path.or(detector_config.object_classes);
 
         let object_classes = if let Some(yaml_path) = &yaml_path_to_use {
@@ -890,7 +891,7 @@ type InitializeOnnxResult = Result<
     anyhow::Error,
 >;
 
-fn initialize_onnx(onnx_config: &OnnxConfig) -> InitializeOnnxResult {
+fn initialize_onnx(onnx_config: &OnnxConfig, ort_env: &Environment) -> InitializeOnnxResult {
     #[cfg_attr(not(windows), allow(unused_mut))]
     let mut providers = Vec::new();
     #[cfg_attr(not(windows), allow(unused_mut))]
@@ -1037,7 +1038,7 @@ fn initialize_onnx(onnx_config: &OnnxConfig) -> InitializeOnnxResult {
     // Build the session with the appropriate execution providers
     // Note: When providers list is empty (which is the case when force_cpu=true),
     // ONNX Runtime will default to CPU execution provider
-    let session = Session::builder()?
+    let session = Session::builder(ort_env)?
         .with_execution_providers(providers)
         .map_err(ort::Error::<()>::from)?
         .with_intra_threads(num_intra_threads)

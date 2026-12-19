@@ -3,7 +3,7 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile.cuda
-    image: blue-onyx-cuda:0.8.0
+    image: blue-onyx-cuda:0.9.0
     container_name: blue-onyx-cuda
     ports:
       - "32168:32168"

@@ -4,6 +4,7 @@ use crate::{
     image::create_random_jpeg_name,
 };
 use crossbeam::channel::{Receiver, Sender};
+use ort::environment::Environment;
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 use tracing::{debug, info, warn};
@@ -23,6 +24,7 @@ impl DetectorWorker {
     pub fn new(
         detector_config: DetectorConfig,
         worker_queue_size: Option<usize>,
+        ort_env: &Environment,
     ) -> anyhow::Result<(
         Sender<(
             VisionDetectionRequest,
@@ -32,7 +34,7 @@ impl DetectorWorker {
         Self,
     )> {
         let request_timeout = detector_config.timeout;
-        let mut detector = Detector::new(detector_config)?;
+        let mut detector = Detector::new(detector_config, ort_env)?;
 
         let worker_queue_size = match worker_queue_size {
             Some(size) => {

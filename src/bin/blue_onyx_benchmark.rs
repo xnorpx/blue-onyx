@@ -31,7 +31,7 @@ use blue_onyx::{
     },
     download_models::Model,
     image::load_image,
-    init_logging,
+    init_logging, init_ort_environment,
     system_info::{cpu_model, gpu_model, system_info},
 };
 use bytes::Bytes;
@@ -155,7 +155,8 @@ fn main() -> anyhow::Result<()> {
         object_detection_model: args.object_detection_model_type,
     };
 
-    let mut detector = Detector::new(detector_config)?;
+    let ort_env = init_ort_environment()?;
+    let mut detector = Detector::new(detector_config, &ort_env)?;
 
     let (image_bytes, image_name) = if let Some(image) = args.image {
         (load_image(&image)?, image.to_string_lossy().to_string())

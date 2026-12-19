@@ -1,7 +1,7 @@
 version: '3.8'
 services:
   blue-onyx:
-    image: blue-onyx-openvino:0.8.0-openvino2
+    image: blue-onyx-openvino:0.9.0
     container_name: blue-onyx
     ports:
       - "32168:32168"

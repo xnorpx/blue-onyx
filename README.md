@@ -27,11 +27,9 @@ Current features:
 | Coral TPU Inference                         | ❌             | ❌           | ❌          |
 
 
-## Install on Windows with THE one mighty oneliner
+## Install on Windows
 
-```powershell
- powershell -NoProfile -Command "curl 'https://github.com/xnorpx/blue-onyx/releases/latest/download/install_latest_blue_onyx.ps1' -o 'install_latest_blue_onyx.ps1'; Unblock-File '.\install_latest_blue_onyx.ps1'; powershell.exe -ExecutionPolicy Bypass -File '.\install_latest_blue_onyx.ps1'"
-```
+Download and run the Windows installer (`blue_onyx-X.Y.Z-installer.exe`) from the [latest release](https://github.com/xnorpx/blue-onyx/releases/latest) (right-click and choose **Run as administrator**).
 
 ## Install as service on Windows
 
@@ -78,7 +76,7 @@ Build the OpenVINO image from the repository:
 ```bash
 git clone https://github.com/xnorpx/blue-onyx.git
 cd blue-onyx
-docker build -f Dockerfile.openvino -t blue-onyx-openvino:0.8.0-openvino2 .
+docker build -f Dockerfile.openvino -t blue-onyx-openvino:0.9.0 .
 mkdir -p config logs
 sudo chown -R 1000:1000 config logs
 ```
@@ -92,7 +90,7 @@ docker run -d \
   -p 32168:32168 \
   -v "$(pwd)/config:/app/config" \
   -v "$(pwd)/logs:/app/logs" \
-  blue-onyx-openvino:0.8.0-openvino2
+  blue-onyx-openvino:0.9.0
 ```
 
 Alternatively, use the included Compose deployment:
