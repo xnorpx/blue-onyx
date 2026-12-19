@@ -480,6 +480,12 @@ fn build_onnx(out_dir: &Path) {
         patch_openvino_1_29_headers(&onnx_dir);
     }
 
+    let mut cmake_extra_defines = vec![
+        "onnxruntime_BUILD_UNIT_TESTS=OFF".to_string(),
+        "CMAKE_POLICY_VERSION_MINIMUM=3.5".to_string(),
+        "FETCHCONTENT_TRY_FIND_PACKAGE_MODE=NEVER".to_string(),
+    ];
+
     let mut build_commands = vec![
         "--config".to_string(),
         get_build_config().to_string(),
@@ -491,10 +497,6 @@ fn build_onnx(out_dir: &Path) {
         "--skip_tests".to_string(),
         "--no_telemetry".to_string(),
         "--enable_lto".to_string(),
-        "--cmake_extra_defines".to_string(),
-        "onnxruntime_BUILD_UNIT_TESTS=OFF".to_string(),
-        "CMAKE_POLICY_VERSION_MINIMUM=3.5".to_string(),
-        "FETCHCONTENT_TRY_FIND_PACKAGE_MODE=NEVER".to_string(),
     ];
 
     // ONNX Runtime 1.29's CUDA LLM attention sources use definitions from
@@ -533,11 +535,14 @@ fn build_onnx(out_dir: &Path) {
         if let Ok(architectures) = env::var("BLUE_ONYX_CUDA_ARCHITECTURES")
             && !architectures.is_empty()
         {
-            build_commands.push(format!("CMAKE_CUDA_ARCHITECTURES={architectures}"));
+            cmake_extra_defines.push(format!("CMAKE_CUDA_ARCHITECTURES={architectures}"));
         }
     } else if cfg!(all(target_os = "linux", feature = "openvino")) {
         build_commands.extend(["--use_openvino".to_string(), "GPU".to_string()]);
     }
+
+    build_commands.push("--cmake_extra_defines".to_string());
+    build_commands.extend(cmake_extra_defines);
 
     build_warning!("Running ONNX Runtime build script");
     let status = Command::new(build_script)
