@@ -64,10 +64,21 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CUDA_HOME");
     println!("cargo:rerun-if-env-changed=CUDNN_HOME");
     if let Ok(prebuilt_dir) = env::var("BLUE_ONYX_ORT_LIB_DIR") {
-        let prebuilt_dir = Path::new(&prebuilt_dir);
+        let prebuilt_dir_str = prebuilt_dir.as_str();
+        if prebuilt_dir_str.contains("..")
+            || Path::new(prebuilt_dir_str)
+                .components()
+                .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
+            build_error!("BLUE_ONYX_ORT_LIB_DIR contains a parent-directory reference");
+            panic!("Prebuilt ONNX Runtime setup incomplete");
+        }
+        let prebuilt_dir = PathBuf::from(prebuilt_dir_str)
+            .canonicalize()
+            .expect("Failed to canonicalize BLUE_ONYX_ORT_LIB_DIR");
         let library = prebuilt_dir.join(shared_lib_name);
         if !library.is_file() {
-            build_error!("Prebuilt ONNX Runtime library not found: {:?}", library);
+            build_error!("Prebuilt ONNX Runtime library not found: {shared_lib_name}");
             panic!("Prebuilt ONNX Runtime setup incomplete");
         }
         if cfg!(all(
@@ -97,14 +108,11 @@ fn main() {
             }
         }
 
-        build_warning!(
-            "Using prebuilt ONNX Runtime from {}",
-            prebuilt_dir.display()
-        );
+        build_warning!("Using prebuilt ONNX Runtime from BLUE_ONYX_ORT_LIB_DIR");
         if !output_dir.exists() {
             std::fs::create_dir_all(&output_dir).expect("Failed to create output directory");
         }
-        copy_onnxruntime_libraries(prebuilt_dir, &output_dir);
+        copy_onnxruntime_libraries(&prebuilt_dir, &output_dir);
         println!("cargo:rustc-env=ORT_DYLIB_PATH={shared_lib_name}");
         return;
     }
@@ -176,15 +184,24 @@ fn main() {
 }
 
 fn copy_onnxruntime_libraries(source_dir: &Path, output_dir: &Path) {
+    let canonical_source_dir = source_dir
+        .canonicalize()
+        .expect("Failed to canonicalize ONNX Runtime library directory");
     let mut copied = 0;
-    for entry in
-        std::fs::read_dir(source_dir).expect("Failed to read ONNX Runtime library directory")
+    for entry in std::fs::read_dir(&canonical_source_dir)
+        .expect("Failed to read ONNX Runtime library directory")
     {
         let entry = entry.expect("Failed to read ONNX Runtime library entry");
         let file_name = entry.file_name();
         let Some(file_name_str) = file_name.to_str() else {
             continue;
         };
+        if file_name_str.contains("..")
+            || file_name_str.contains('/')
+            || file_name_str.contains('\\')
+        {
+            continue;
+        }
         if !file_name_str.starts_with("libonnxruntime") && file_name_str != "onnxruntime.dll" {
             continue;
         }
@@ -194,7 +211,14 @@ fn copy_onnxruntime_libraries(source_dir: &Path, output_dir: &Path) {
         if !file_type.is_file() && !file_type.is_symlink() {
             continue;
         }
-        std::fs::copy(entry.path(), output_dir.join(&file_name))
+        let source_path = canonical_source_dir
+            .join(file_name_str)
+            .canonicalize()
+            .expect("Failed to canonicalize ONNX Runtime library file");
+        if !source_path.starts_with(&canonical_source_dir) {
+            panic!("ONNX Runtime library symlink escapes library directory");
+        }
+        std::fs::copy(&source_path, output_dir.join(file_name_str))
             .expect("Failed to copy ONNX Runtime library to output directory");
         copied += 1;
     }

@@ -312,13 +312,7 @@ impl Cli {
 
     /// Get the default config file path next to the executable
     pub fn get_default_config_path() -> anyhow::Result<PathBuf> {
-        let exe_path = std::env::current_exe()
-            .map_err(|e| anyhow::anyhow!("Failed to get executable path: {}", e))?;
-
-        let exe_dir = exe_path
-            .parent()
-            .ok_or_else(|| anyhow::anyhow!("Failed to get executable directory"))?;
-
+        let exe_dir = crate::executable_dir()?;
         Ok(exe_dir.join("blue_onyx_config.json"))
     }
     /// Get the current config file path (either specified or default)
@@ -347,10 +341,7 @@ impl Cli {
     /// Load configuration for service - uses blue_onyx_config_service.json
     /// Creates default config if file doesn't exist
     pub fn for_service() -> anyhow::Result<Self> {
-        let exe_dir = std::env::current_exe()?
-            .parent()
-            .ok_or_else(|| anyhow::anyhow!("Could not determine executable directory"))?
-            .to_path_buf();
+        let exe_dir = crate::executable_dir()?;
 
         let config_path = exe_dir.join("blue_onyx_config_service.json");
 
