@@ -240,6 +240,7 @@ pub struct Resizer {
     resizer: fast_image_resize::Resizer,
     target_width: usize,
     target_height: usize,
+    scratch_pixels: Vec<u8>,
 }
 
 #[derive(Debug)]
@@ -249,6 +250,33 @@ pub struct LetterboxTransform {
     pub pad_y: usize,
     pub image_width: usize,
     pub image_height: usize,
+}
+
+impl LetterboxTransform {
+    /// Converts model-space `(x_min, y_min, x_max, y_max)` coordinates back to
+    /// original image coordinates, clamped to `[0, image_width]` / `[0, image_height]`
+    /// with `x_min <= x_max` and `y_min <= y_max`.
+    pub fn unletterbox_xyxy(
+        &self,
+        x_min: f32,
+        y_min: f32,
+        x_max: f32,
+        y_max: f32,
+    ) -> (usize, usize, usize, usize) {
+        let pad_x = self.pad_x as f32;
+        let pad_y = self.pad_y as f32;
+
+        let x_min =
+            (((x_min - pad_x) / self.scale).round().max(0.0) as usize).min(self.image_width);
+        let y_min =
+            (((y_min - pad_y) / self.scale).round().max(0.0) as usize).min(self.image_height);
+        let x_max = (((x_max - pad_x) / self.scale).round().max(0.0) as usize)
+            .clamp(x_min, self.image_width);
+        let y_max = (((y_max - pad_y) / self.scale).round().max(0.0) as usize)
+            .clamp(y_min, self.image_height);
+
+        (x_min, y_min, x_max, y_max)
+    }
 }
 
 impl std::fmt::Display for LetterboxTransform {
@@ -269,11 +297,15 @@ impl std::fmt::Display for LetterboxTransform {
 
 impl Resizer {
     pub fn new(target_width: usize, target_height: usize) -> anyhow::Result<Self> {
+        if target_width == 0 || target_height == 0 {
+            bail!("Target dimensions must be non-zero: {target_width}x{target_height}");
+        }
         let resizer = fast_image_resize::Resizer::new();
         Ok(Self {
             resizer,
             target_width,
             target_height,
+            scratch_pixels: Vec::new(),
         })
     }
 
@@ -282,13 +314,13 @@ impl Resizer {
         original_image: &mut Image,
         resized_image: &mut Image,
     ) -> anyhow::Result<LetterboxTransform> {
-        // debug!(
-        //     "Letterboxing image from {}x{} to {}x{}",
-        //     original_image.width,
-        //     original_image.height,
-        //     self.target_width,
-        //     self.target_height
-        // );
+        if original_image.width == 0 || original_image.height == 0 {
+            bail!(
+                "Source image dimensions must be non-zero: {}x{}",
+                original_image.width,
+                original_image.height
+            );
+        }
 
         let src_w = original_image.width as f32;
         let src_h = original_image.height as f32;
@@ -296,9 +328,7 @@ impl Resizer {
         let dst_w = self.target_width as f32;
         let dst_h = self.target_height as f32;
 
-        // ---------------------------------------------
         // CASE 1: no resize needed, just copy original image to output buffer
-        // ---------------------------------------------
         if original_image.width == self.target_width && original_image.height == self.target_height
         {
             debug!("Image already matches target size, skipping resize and padding");
@@ -320,8 +350,8 @@ impl Resizer {
 
         let scale = (dst_w / src_w).min(dst_h / src_h);
 
-        let resized_w = (src_w * scale).round() as usize;
-        let resized_h = (src_h * scale).round() as usize;
+        let resized_w = (src_w * scale).round().clamp(1.0, dst_w) as usize;
+        let resized_h = (src_h * scale).round().clamp(1.0, dst_h) as usize;
 
         let pad_x = (self.target_width - resized_w) / 2;
         let pad_y = (self.target_height - resized_h) / 2;
@@ -341,13 +371,8 @@ impl Resizer {
         resized_image.width = self.target_width;
         resized_image.height = self.target_height;
         resized_image.resize(self.target_width * self.target_height * 3);
-        resized_image.pixels.fill(0);
 
-        let dst_stride = self.target_width * 3;
-
-        // ---------------------------------------------
         // CASE 2: no padding -> direct resize
-        // ---------------------------------------------
         if pad_x == 0
             && pad_y == 0
             && resized_w == self.target_width
@@ -373,31 +398,29 @@ impl Resizer {
             });
         }
 
-        // ---------------------------------------------
-        // CASE 3: with padding -> resize onto final buffer with offset to create letterbox
-        // (NO intermediate vector)
-        // ---------------------------------------------
-        {
-            let mut temp = vec![0u8; resized_w * resized_h * 3];
+        // CASE 3: with padding -> resize into reusable scratch buffer and blit into letterbox canvas
+        resized_image.pixels.fill(0);
+        let dst_stride = self.target_width * 3;
+        let scratch_len = resized_w * resized_h * 3;
+        self.scratch_pixels.resize(scratch_len, 0);
 
-            let mut resized_small = fast_image_resize::images::Image::from_slice_u8(
-                resized_w as u32,
-                resized_h as u32,
-                &mut temp,
-                fast_image_resize::PixelType::U8x3,
-            )?;
+        let mut resized_small = fast_image_resize::images::Image::from_slice_u8(
+            resized_w as u32,
+            resized_h as u32,
+            &mut self.scratch_pixels[..scratch_len],
+            fast_image_resize::PixelType::U8x3,
+        )?;
 
-            self.resizer.resize(&src_image, &mut resized_small, None)?;
+        self.resizer.resize(&src_image, &mut resized_small, None)?;
 
-            let src_stride = resized_w * 3;
+        let src_stride = resized_w * 3;
 
-            for y in 0..resized_h {
-                let src_offset = y * src_stride;
-                let dst_offset = ((y + pad_y) * dst_stride) + (pad_x * 3);
+        for y in 0..resized_h {
+            let src_offset = y * src_stride;
+            let dst_offset = ((y + pad_y) * dst_stride) + (pad_x * 3);
 
-                resized_image.pixels[dst_offset..dst_offset + src_stride]
-                    .copy_from_slice(&temp[src_offset..src_offset + src_stride]);
-            }
+            resized_image.pixels[dst_offset..dst_offset + src_stride]
+                .copy_from_slice(&self.scratch_pixels[src_offset..src_offset + src_stride]);
         }
 
         Ok(LetterboxTransform {
@@ -435,4 +458,132 @@ pub fn draw_boundary_boxes_on_encoded_image(
         ColorType::Rgb,
     )?;
     Ok(Bytes::from(encoded_image))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_solid_image(width: usize, height: usize, rgb: [u8; 3]) -> Image {
+        let mut pixels = Vec::with_capacity(width * height * 3);
+        for _ in 0..(width * height) {
+            pixels.extend_from_slice(&rgb);
+        }
+        Image {
+            name: None,
+            width,
+            height,
+            pixels,
+        }
+    }
+
+    #[test]
+    fn resizer_exact_match_copies_without_padding() {
+        let mut resizer = Resizer::new(8, 8).unwrap();
+        let mut src = make_solid_image(8, 8, [10, 20, 30]);
+        let mut dst = Image::default();
+
+        let tf = resizer.resize_image(&mut src, &mut dst).unwrap();
+        assert_eq!(tf.scale, 1.0);
+        assert_eq!(tf.pad_x, 0);
+        assert_eq!(tf.pad_y, 0);
+        assert_eq!(tf.image_width, 8);
+        assert_eq!(tf.image_height, 8);
+        assert_eq!(dst.width, 8);
+        assert_eq!(dst.height, 8);
+        assert_eq!(dst.pixels, src.pixels);
+    }
+
+    #[test]
+    fn resizer_same_aspect_ratio_scales_without_padding() {
+        let mut resizer = Resizer::new(8, 8).unwrap();
+        let mut src = make_solid_image(16, 16, [200, 100, 50]);
+        let mut dst = Image::default();
+
+        let tf = resizer.resize_image(&mut src, &mut dst).unwrap();
+        assert!((tf.scale - 0.5).abs() < 1e-6);
+        assert_eq!(tf.pad_x, 0);
+        assert_eq!(tf.pad_y, 0);
+        assert_eq!(dst.width, 8);
+        assert_eq!(dst.height, 8);
+        assert_eq!(&dst.pixels[0..3], &[200, 100, 50]);
+    }
+
+    #[test]
+    fn resizer_landscape_adds_vertical_letterbox_padding() {
+        let mut resizer = Resizer::new(8, 8).unwrap();
+        let mut src = make_solid_image(16, 8, [120, 130, 140]);
+        let mut dst = Image::default();
+
+        let tf = resizer.resize_image(&mut src, &mut dst).unwrap();
+        assert!((tf.scale - 0.5).abs() < 1e-6);
+        assert_eq!(tf.pad_x, 0);
+        assert_eq!(tf.pad_y, 2);
+
+        // Top and bottom 2 rows are black padding
+        for y in [0, 1, 6, 7] {
+            for x in 0..8 {
+                let offset = (y * 8 + x) * 3;
+                assert_eq!(&dst.pixels[offset..offset + 3], &[0, 0, 0]);
+            }
+        }
+        // Center rows contain image content
+        for y in 2..6 {
+            for x in 0..8 {
+                let offset = (y * 8 + x) * 3;
+                assert_eq!(&dst.pixels[offset..offset + 3], &[120, 130, 140]);
+            }
+        }
+    }
+
+    #[test]
+    fn resizer_portrait_adds_horizontal_letterbox_padding() {
+        let mut resizer = Resizer::new(8, 8).unwrap();
+        let mut src = make_solid_image(8, 16, [70, 80, 90]);
+        let mut dst = Image::default();
+
+        let tf = resizer.resize_image(&mut src, &mut dst).unwrap();
+        assert!((tf.scale - 0.5).abs() < 1e-6);
+        assert_eq!(tf.pad_x, 2);
+        assert_eq!(tf.pad_y, 0);
+
+        for y in 0..8 {
+            for x in [0, 1, 6, 7] {
+                let offset = (y * 8 + x) * 3;
+                assert_eq!(&dst.pixels[offset..offset + 3], &[0, 0, 0]);
+            }
+            for x in 2..6 {
+                let offset = (y * 8 + x) * 3;
+                assert_eq!(&dst.pixels[offset..offset + 3], &[70, 80, 90]);
+            }
+        }
+    }
+
+    #[test]
+    fn unletterbox_xyxy_maps_and_clamps_safely() {
+        let tf = LetterboxTransform {
+            scale: 0.5,
+            pad_x: 0,
+            pad_y: 140,
+            image_width: 1280,
+            image_height: 720,
+        };
+
+        // Normal box in model space -> original space
+        assert_eq!(
+            tf.unletterbox_xyxy(100.0, 190.0, 300.0, 390.0),
+            (200, 100, 600, 500)
+        );
+
+        // Box extending into top/bottom padding is clamped to image bounds
+        assert_eq!(
+            tf.unletterbox_xyxy(-20.0, 100.0, 700.0, 600.0),
+            (0, 0, 1280, 720)
+        );
+
+        // Box completely inside bottom/right padding never produces x_min > x_max or y_min > y_max
+        let (x_min, y_min, x_max, y_max) = tf.unletterbox_xyxy(700.0, 550.0, 720.0, 600.0);
+        assert!(x_min <= x_max && x_max <= tf.image_width);
+        assert!(y_min <= y_max && y_max <= tf.image_height);
+    }
 }

@@ -196,11 +196,6 @@ fn rt_detrv2_post_process(
     let scores = scores.index_axis(Axis(0), 0);
     let mut predictions = SmallVec::<[Prediction; 10]>::new();
 
-    let scale = params.letterbox_transform.scale;
-
-    let pad_x = params.letterbox_transform.pad_x as f32;
-    let pad_y = params.letterbox_transform.pad_y as f32;
-
     for (i, bbox) in bboxes.outer_iter().enumerate() {
         if scores[i] > params.confidence_threshold {
             // If object filter is set, skip objects that are not in the filter
@@ -210,15 +205,9 @@ fn rt_detrv2_post_process(
                 continue;
             }
 
-            let x_min = ((bbox[0] - pad_x) / scale).round() as usize;
-
-            let y_min = ((bbox[1] - pad_y) / scale).round() as usize;
-
-            let x_max = (((bbox[2] - pad_x) / scale).round() as usize)
-                .min(params.letterbox_transform.image_width);
-
-            let y_max = (((bbox[3] - pad_y) / scale).round() as usize)
-                .min(params.letterbox_transform.image_height);
+            let (x_min, y_min, x_max, y_max) = params
+                .letterbox_transform
+                .unletterbox_xyxy(bbox[0], bbox[1], bbox[2], bbox[3]);
 
             let prediction = Prediction {
                 x_min,
@@ -277,11 +266,6 @@ fn rf_detr_post_process(
 
     let mut predictions = SmallVec::<[Prediction; 10]>::new();
 
-    let scale = params.letterbox_transform.scale;
-
-    let pad_x = params.letterbox_transform.pad_x as f32;
-    let pad_y = params.letterbox_transform.pad_y as f32;
-
     // Process top predictions above confidence threshold
     for (score, query_idx, class_idx) in all_scores.iter().take(300) {
         if *score <= params.confidence_threshold {
@@ -299,31 +283,18 @@ fn rf_detr_post_process(
         // Extract bounding box coordinates in cxcywh format (normalized 0-1)
         let det = dets.index_axis(Axis(0), *query_idx);
 
-        // RF-DETR outputs normalized coordinates (0-1), scale to original image dimensions
-        // Convert normalized coordinates into model-space coordinates
+        // Convert normalized coordinates into model-space xyxy coordinates
         let model_x = det[0] * params.input_width as f32;
         let model_y = det[1] * params.input_height as f32;
-
         let model_w = det[2] * params.input_width as f32;
         let model_h = det[3] * params.input_height as f32;
 
-        // Remove padding and reverse scaling
-        let center_x = (model_x - pad_x) / scale;
-        let center_y = (model_y - pad_y) / scale;
-
-        let width = model_w / scale;
-        let height = model_h / scale;
-
-        // Convert cxcywh -> xyxy
-        let x_min = (center_x - width / 2.0).round() as usize;
-
-        let y_min = (center_y - height / 2.0).round() as usize;
-
-        let x_max =
-            ((center_x + width / 2.0).round() as usize).min(params.letterbox_transform.image_width);
-
-        let y_max = ((center_y + height / 2.0).round() as usize)
-            .min(params.letterbox_transform.image_height);
+        let (x_min, y_min, x_max, y_max) = params.letterbox_transform.unletterbox_xyxy(
+            model_x - model_w / 2.0,
+            model_y - model_h / 2.0,
+            model_x + model_w / 2.0,
+            model_y + model_h / 2.0,
+        );
 
         let prediction = Prediction {
             x_min,
@@ -356,19 +327,15 @@ fn rf_detr_post_process(
             det[0], det[1], det[2], det[3]
         );
         debug!(
-            "  Model input: {}x{}, Original image: {:.0}x{:.0}",
+            "  Model input: {}x{}, Original image: {}x{}",
             params.input_width,
             params.input_height,
             params.letterbox_transform.image_width,
             params.letterbox_transform.image_height
         );
         debug!(
-            "  Scaled bbox: center=({:.2}, {:.2}), size=({:.2}, {:.2})",
-            center_x, center_y, width, height
-        );
-        debug!(
-            "  Float coords: ({:.2}, {:.2}) to ({:.2}, {:.2})",
-            x_min, y_min, x_max, y_max
+            "  Model-space bbox: center=({:.2}, {:.2}), size=({:.2}, {:.2})",
+            model_x, model_y, model_w, model_h
         );
         debug!(
             "  Final coords: ({}, {}) to ({}, {})",
@@ -447,26 +414,13 @@ fn yolo5_post_process(
                 continue;
             }
 
-            let scale = params.letterbox_transform.scale;
-
-            let pad_x = params.letterbox_transform.pad_x as f32;
-            let pad_y = params.letterbox_transform.pad_y as f32;
-
-            // YOLO outputs coordinates in letterboxed/model space
-            let x_center = (iter[0] - pad_x) / scale;
-            let y_center = (iter[1] - pad_y) / scale;
-
-            let width = iter[2] / scale;
-            let height = iter[3] / scale;
-
-            let x_min = (x_center - width / 2.0).round() as usize;
-            let y_min = (y_center - height / 2.0).round() as usize;
-
-            let x_max = ((x_center + width / 2.0).round() as usize)
-                .min(params.letterbox_transform.image_width);
-
-            let y_max = ((y_center + height / 2.0).round() as usize)
-                .min(params.letterbox_transform.image_height);
+            // YOLO outputs cxcywh coordinates in letterboxed/model space
+            let (x_min, y_min, x_max, y_max) = params.letterbox_transform.unletterbox_xyxy(
+                iter[0] - iter[2] / 2.0,
+                iter[1] - iter[3] / 2.0,
+                iter[0] + iter[2] / 2.0,
+                iter[1] + iter[3] / 2.0,
+            );
 
             let prediction = Prediction {
                 x_min,
