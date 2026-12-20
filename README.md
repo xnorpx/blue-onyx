@@ -6,6 +6,11 @@
 
 # Object Detection Service
 
+> [!IMPORTANT]
+> **Maintenance Mode:** Blue Onyx is in maintenance mode and no new features will be added. The issue tracker and discussions have been disabled.
+>
+> Instead, check out **[KeepPeek](https://github.com/xnorpx/keeppeek)** ([Documentation](https://xnorpx.github.io/keeppeek/)) — a local-first, self-hosted NVR and media gateway for IP cameras written in Rust.
+
 Object detection service written in Rust with Onnx inference engine.
 Supports Blue Iris and Agent DVR.
 
